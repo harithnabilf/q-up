@@ -1,134 +1,111 @@
-﻿# Q-Up
+# Q-Up
 
-A real-time web-based virtual queue management system built to eliminate physical ticket dispensers and congested waiting lines. Q-Up allows customers to join a virtual queue by scanning a QR code on their smartphone and track their position live, while merchants manage queue flow through an administrative dashboard.
+A virtual queue for small shops, clinics and counters. Customers scan a QR code, get a ticket number and watch their place in the queue on their own phone.
 
-**Recognition:** Silver Medal, Pertandingan Inovasi Antara Asasi Malaysia (PITRAM) 2026.
+**Silver Medal, Pertandingan Inovasi Antara Asasi Malaysia (PITRAM) 2026**
 
----
+<p>
+  <img src="docs/images/ticket.png" width="32%" alt="A customer's phone: number 15, third in the queue, about nine minutes to wait" />
+  <img src="docs/images/admin.png" width="32%" alt="The merchant's dashboard: number 12 is being served, nine numbers are waiting" />
+  <img src="docs/images/called.png" width="32%" alt="The customer's phone turns green: it is your turn now" />
+</p>
 
-## System Overview
+Live: **https://qupmy.vercel.app**
 
-Q-Up decouples the customer-facing interface from the merchant administration portal while maintaining real-time, bidirectional state synchronization across devices using WebSockets:
+## What it does
 
-1. **Customer Flow:**
-   - The customer scans a static QR code displayed at the merchant counter or entrance.
-   - A virtual ticket is generated with a unique queue number and timestamp.
-   - The web interface displays live queue status, number of parties ahead, and estimated wait times.
-   - When called by the merchant, the device triggers an audio/visual notification.
+For customers:
 
-2. **Merchant Flow:**
-   - The merchant logs into the administrative portal to control the queue.
-   - Provides real-time buttons to call the next customer, recall, mark as served, or cancel tickets.
-   - Controls are broadcasted immediately to all connected customer devices via WebSockets.
+- Scan the QR code and tap Join. There is no app to install and no account to make.
+- See your place in the queue and about how long it will take.
+- When it is your turn, the page rings, vibrates (on phones that support it) and turns green.
+- Turn on notifications to be told even when the page is closed.
+- Close the page, refresh it or scan the code again: you keep the same ticket.
+- Leave the queue if you change your mind.
 
----
+For the merchant:
 
-## Tech Stack
+- Make a queue, then download a page with the QR code to print.
+- Call the next number, call it again, or mark it as done.
+- Tap any waiting number to call it, remove it or change its waiting time.
+- Set the minutes per customer and the next ticket number.
 
-### Frontend (`/client`)
-- **Framework:** React.js (v18)
-- **Routing:** React Router DOM (v6)
-- **Real-Time Communication:** Socket.IO Client
-- **HTTP Client:** Axios
-- **Styling:** Custom CSS3 (Flexbox, Grid, CSS Keyframe Animations)
-- **Utilities:** `qrcode` for QR code rendering
+Making a queue gives you a private admin link. Anyone with that link can manage the queue, and it cannot be recovered when it is lost, so save it.
 
-### Backend (`/server`)
-- **Runtime:** Node.js
-- **API Framework:** Express.js
-- **WebSocket Engine:** Socket.IO Server
-- **Database ODM:** Mongoose
-- **Push Notifications:** Web Push (VAPID protocol)
+On an iPhone, notifications only work after the page is added to the home screen. Without them, keep the page open.
 
-### Database
-- **Primary Database:** MongoDB Atlas (cloud document store)
+## How it works
 
----
+The client is a React app. The backend is an Express server with Socket.IO, and it stores the queues in MongoDB. Both run from one Vercel project on the same address.
 
-## Project Structure
+- **All changes go over HTTP. Socket.IO only sends updates.** Every change gives the queue a higher version number, and the browser ignores anything older than what it already has.
+- **Two people can never get the same number.** Joining is one atomic update in MongoDB, not a read followed by a write. The browser also sends a random ticket token, so trying again gives the same ticket and not a second one.
+- **Nobody is skipped by a double click.** "Call next" sends the number the merchant saw. If that number is no longer first in line, the server changes nothing and sends back the current queue.
+- **Lost connections are normal.** Phones sleep, Wi-Fi drops, and Vercel closes every connection after five minutes. The page reconnects by itself and gets the current queue each time. It also asks again when it becomes visible, when the network is back, and about every 25 seconds.
+- **More than one server.** Vercel can run several copies of the backend at once. Each copy that has visitors listens to a MongoDB change stream, so a change made on one copy reaches the customers on all of them.
+- **Waiting time comes from the server's clock.** It is the same after a refresh and on a phone with a wrong clock. It is an estimate based on the minutes the merchant set.
+- **Private things stay private.** The admin key and the ticket tokens are only stored as hashes. Customers only receive numbers, never tokens or push addresses.
 
-```text
-q-up-app/
-├── client/                  # React frontend client & admin application
-│   ├── public/              # Static assets and HTML template
-│   ├── src/
-│   │   ├── components/      # Reusable UI components (Navbar, QueueCard, etc.)
-│   │   ├── pages/           # Customer ticket view, admin dashboard, display board
-│   │   ├── App.js           # Main application routing
-│   │   └── index.js         # React DOM entry point
-│   └── package.json
-│
-├── server/                  # Node.js Express & WebSocket backend
-│   ├── controllers/         # Queue, ticket, and merchant request logic
-│   ├── models/              # Mongoose schemas (Queue, Ticket, Merchant)
-│   ├── routes/              # Express REST API endpoints
-│   ├── utils/               # Socket.IO event handlers and push helpers
-│   ├── server.js            # Server entry point and HTTP/WebSocket listener
-│   └── package.json
-│
-└── README.md
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org) 24 or newer.
+
+```bash
+git clone https://github.com/harithnabilf/q-up.git
+cd q-up
+npm install
+npm run dev
 ```
 
----
+Open http://localhost:5173.
 
-## Getting Started
+There is nothing else to set up. Without a database address, the server starts a temporary MongoDB that is empty again after every restart. It downloads MongoDB the first time, so the first start takes longer.
 
-### Prerequisites
+To keep your data, copy `.env.example` to `.env` and fill in the address of your own database. A free [MongoDB Atlas](https://www.mongodb.com/atlas) cluster works.
 
-- [Node.js](https://nodejs.org/) (v16.x or higher)
-- [npm](https://www.npmjs.com/)
-- [MongoDB Atlas](https://www.mongodb.com/atlas) account or local MongoDB instance
+`npm run build` and then `npm start` runs the finished version on http://localhost:3001. This needs `MONGODB_URI` in `.env`.
 
----
+## Put your own copy on Vercel
 
-### Backend Setup
+The free plans of Vercel and MongoDB Atlas are enough.
 
-1. Navigate to the server directory:
-   ```bash
-   cd server
-   ```
+1. Fork this repository and import it in Vercel. The build settings are already in `vercel.json`.
+2. In the Vercel project, open Storage and add MongoDB Atlas. This sets `MONGODB_URI` for you. You can also add `MONGODB_URI` yourself with the address of a cluster you already have.
+3. Deploy again, then open `/api/health` on your address. It shows `{"ok":true}` when the database works.
 
-2. Install backend dependencies:
-   ```bash
-   npm install
-   ```
+The server runs in Singapore (`sin1`). If your customers are far from there, change `regions` in `vercel.json` and pick a database close to it.
 
-3. Create a `.env` file in the `server` directory with the following variables:
-   ```env
-   PORT=5000
-   MONGO_URI=your_mongodb_connection_string
-   VAPID_PUBLIC_KEY=your_vapid_public_key
-   VAPID_PRIVATE_KEY=your_vapid_private_key
-   ```
+The keys for push notifications are made by the server and kept in the database. To use your own, set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.
 
-4. Start the backend development server:
-   ```bash
-   npm start
-   ```
-   The backend server runs at `http://localhost:5000`.
+## Project structure
 
----
+```text
+api/server.js        the one Vercel function, it starts the backend
+client/              React app, built with Vite
+  public/            icons, the bell sound and the service worker for notifications
+  src/pages/         one file per page: setup, confirmation, admin, join, ticket
+  src/components/    dialogs, buttons and the status circle
+  src/hooks/         live queue data, notifications, screen wake lock
+  src/lib/           API calls, socket, waiting time, sound, storage, QR code page
+  test/              tests for the client
+server/
+  src/server.js      puts the backend together
+  src/routes.js      all addresses under /api
+  src/queues.js      every change to a queue, as one atomic update each
+  src/live.js        Socket.IO, sends updates to browsers
+  src/changes.js     listens to the MongoDB change stream
+  src/push.js        push notifications
+  dev.js, start.js   run the backend on your computer
+  test/              tests for the server
+vercel.json          build, function and address settings
+```
 
-### Frontend Setup
+Built with React, React Router, Vite, Express, Socket.IO, MongoDB (Node.js driver), web-push and qrcode.
 
-1. Open a new terminal and navigate to the client directory:
-   ```bash
-   cd client
-   ```
+## Tests
 
-2. Install frontend dependencies:
-   ```bash
-   npm install
-   ```
+```bash
+npm test
+```
 
-3. Start the React development server:
-   ```bash
-   npm start
-   ```
-   The client application opens automatically at `http://localhost:3000`.
-
----
-
-## Live Deployment
-
-- **Client Application:** [https://q-up-client.onrender.com](https://q-up-client.onrender.com)
+The server tests run against a real temporary MongoDB. They check, among other things, that 100 people joining at once get 100 different numbers, that many calls at the same moment only call one person, that every merchant action needs the admin key, and that two servers on one database both send every update. The client tests cover the waiting time, the ordinals (21st, 112th), the version check and the QR code page.
