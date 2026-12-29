@@ -34,6 +34,7 @@ export async function unlockSound() {
   }
 }
 
+// Returns whether the bell could be heard.
 export async function ring() {
   navigator.vibrate?.([300, 150, 300]);
   bell.muted = false;
@@ -41,7 +42,8 @@ export async function ring() {
   try {
     await bell.play();
     setUnlocked();
+    return true;
   } catch {
-    // The browser did not allow the sound.
+    return false; // the browser did not allow the sound
   }
 }

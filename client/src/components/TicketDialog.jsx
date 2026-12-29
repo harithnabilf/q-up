@@ -4,13 +4,10 @@ import Dialog from './Dialog.jsx';
 
 const STEP = 5;
 
+// The dashboard closes this dialog as soon as the ticket is no longer waiting.
 export default function TicketDialog({ ticket, queue, actions, run, busy, error, onClose }) {
   const { number, adjustMinutes } = ticket;
   const minutes = Math.max(0, queue.minutesPerTicket + adjustMinutes);
-
-  async function runAndClose(action) {
-    if (await run(action)) onClose();
-  }
 
   // Not disabled while busy: the server adds the steps up, so tapping quickly is fine.
   const adjust = (step) => run(() => actions.adjustTime(number, step));
@@ -48,14 +45,14 @@ export default function TicketDialog({ ticket, queue, actions, run, busy, error,
         <ActionButton
           className="btn-primary"
           blocked={busy}
-          onClick={() => runAndClose(() => actions.call(number))}
+          onClick={() => run(() => actions.call(number))}
         >
           Call
         </ActionButton>
         <ActionButton
           className="btn-secondary"
           blocked={busy}
-          onClick={() => runAndClose(() => actions.remove(number))}
+          onClick={() => run(() => actions.remove(number))}
         >
           Remove
         </ActionButton>

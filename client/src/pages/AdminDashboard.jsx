@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import ActionButton from '../components/ActionButton.jsx';
 import CallNextButton from '../components/CallNextButton.jsx';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { SettingsIcon } from '../components/Icons.jsx';
 import Message from '../components/Message.jsx';
 import QueueGate from '../components/QueueGate.jsx';
@@ -30,46 +31,68 @@ export default function AdminDashboard() {
 }
 
 function Dashboard({ queueId, adminKey }) {
-  const { queue, problem, accept } = useQueue(queueId, { sleepWhenHidden: true });
+  const { queue, problem, idle, accept } = useQueue(queueId, { sleepWhenHidden: true });
   const actions = useMemo(() => merchantActions(queueId, adminKey), [queueId, adminKey]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [openId, setOpenId] = useState(null);
-  const [showSettings, setShowSettings] = useState(null); // null: the queue is not loaded yet
+  const [failure, setFailure] = useState(null);
+  const [dialog, setDialog] = useState(null); // null, 'settings', 'new-day' or { ticketId }
+  const waitingListTitle = useRef(null);
 
-  // A brand new queue starts with the settings open. This is decided once, so the dialog does not
-  // close by itself when the first customer joins.
+  const version = queue?.version;
+  const openTicket = queue?.waiting.find((ticket) => ticket.id === dialog?.ticketId);
+
+  // A brand new queue starts with the settings open.
   useEffect(() => {
-    if (queue) setShowSettings((show) => show ?? queue.version === 1);
-  }, [queue]);
+    if (version === 1) setDialog('settings');
+  }, [version]);
+
+  // The ticket was called or removed, so its dialog closes. Its button in the list is gone too and
+  // the keyboard focus would jump to the top of the page. Move it to the list instead.
+  useEffect(() => {
+    if (!dialog?.ticketId || openTicket) return;
+    setDialog(null);
+    waitingListTitle.current.focus({ preventScroll: true });
+  }, [dialog, openTicket]);
 
   if (!queue) return <QueueGate problem={problem} />;
+
+  // After a lost answer nobody knows if the change was made. As soon as something newer is on the
+  // screen, the merchant can see it, and the message would only be confusing.
+  const outdated = failure?.status === 0 && failure.seenVersion < queue.version;
+  const error = failure && !outdated ? failure.message : '';
 
   // Runs one action and shows the result. Returns whether it worked.
   async function run(action) {
     setBusy(true);
-    setError('');
+    setFailure(null);
     try {
       accept(await action());
       return true;
-    } catch (failure) {
-      if (failure.queue) accept(failure.queue); // someone else was faster, show what is true now
-      setError(failure.message);
+    } catch (reason) {
+      if (reason.queue) accept(reason.queue); // someone else was faster, show what is true now
+      const { status, message } = reason;
+      setFailure({ status, message, seenVersion: queue.version });
       return false;
     } finally {
       setBusy(false);
     }
   }
 
-  function openDialog(open) {
-    setError('');
-    open();
+  async function startNewDay() {
+    accept(await actions.startNewDay());
+    switchDialog(null);
   }
+
+  // A message about one dialog must not show up in the next one, or on the page behind it.
+  function switchDialog(next) {
+    setFailure(null);
+    setDialog(next);
+  }
+
+  const closeDialog = () => switchDialog(null);
 
   const serving = queue.currentlyServing;
   const next = queue.waiting[0];
-  const openTicket = queue.waiting.find((ticket) => ticket.id === openId);
-  const dialogOpen = showSettings || Boolean(openTicket);
 
   return (
     <div className="content-wrapper dashboard">
@@ -77,7 +100,7 @@ function Dashboard({ queueId, adminKey }) {
         <h1 className="queue-name">"{queue.name}"</h1>
         <button
           className="btn-icon-link"
-          onClick={() => openDialog(() => setShowSettings(true))}
+          onClick={() => switchDialog('settings')}
           aria-label="Open settings"
         >
           <SettingsIcon />
@@ -85,6 +108,12 @@ function Dashboard({ queueId, adminKey }) {
       </header>
 
       <Reconnecting problem={problem} />
+      {idle && (
+        <p className="hint" role="status">
+          Nothing has changed for half an hour, so this page now looks for changes every 30 seconds.
+          Tap anywhere to see them at once again.
+        </p>
+      )}
 
       <section className="dashboard-section">
         <h2>Currently Serving</h2>
@@ -113,7 +142,7 @@ function Dashboard({ queueId, adminKey }) {
             Done
           </ActionButton>
         </div>
-        {error && !dialogOpen && (
+        {error && !dialog && (
           <p className="error" role="alert">
             {error}
           </p>
@@ -121,7 +150,9 @@ function Dashboard({ queueId, adminKey }) {
       </section>
 
       <section className="dashboard-section">
-        <h2>Waiting List{next && ` (${queue.waiting.length})`}</h2>
+        <h2 ref={waitingListTitle} tabIndex={-1}>
+          Waiting List{next && ` (${queue.waiting.length})`}
+        </h2>
         {next ? (
           <div className="waiting-grid">
             {queue.waiting.map(({ id, number }) => (
@@ -129,7 +160,7 @@ function Dashboard({ queueId, adminKey }) {
                 key={id}
                 className="waiting-ticket"
                 aria-label={`Ticket ${number}`}
-                onClick={() => openDialog(() => setOpenId(id))}
+                onClick={() => switchDialog({ ticketId: id })}
               >
                 {String(number).padStart(3, '0')}
               </button>
@@ -148,19 +179,35 @@ function Dashboard({ queueId, adminKey }) {
           run={run}
           busy={busy}
           error={error}
-          onClose={() => setOpenId(null)}
+          onClose={closeDialog}
         />
       )}
-      {showSettings && (
+      {dialog === 'settings' && (
         <SettingsDialog
           queue={queue}
           adminKey={adminKey}
           onSave={(settings) => run(() => actions.saveSettings(settings))}
+          onNewDay={() => switchDialog('new-day')}
           busy={busy}
           error={error}
-          onClose={() => setShowSettings(false)}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'new-day' && (
+        <ConfirmDialog
+          title="Start a new day?"
+          text={`${stillWaiting(queue.waiting.length)} The next customer gets number 1.`}
+          cancel="Cancel"
+          confirm="Clear and start again"
+          onConfirm={startNewDay}
+          onClose={closeDialog}
         />
       )}
     </div>
   );
+}
+
+function stillWaiting(count) {
+  if (count === 0) return 'Nobody is waiting.';
+  return `${count === 1 ? '1 person is' : `${count} people are`} still waiting and will lose their place.`;
 }

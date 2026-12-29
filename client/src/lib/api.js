@@ -8,6 +8,11 @@ export class ApiError extends Error {
   }
 }
 
+const NO_CONNECTION = 'No connection to the server. Please try again.';
+// The server may have got the request even when no answer came back. Trying "Call Next" again
+// without looking could pass a customer who was just called.
+const ANSWER_LOST = 'The connection was lost. Check what the queue shows before you try again.';
+
 async function request(method, path, { body, adminKey, ticketToken } = {}) {
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
@@ -25,7 +30,7 @@ async function request(method, path, { body, adminKey, ticketToken } = {}) {
     });
     answer = response.status === 204 ? null : await response.json();
   } catch {
-    throw new ApiError('No connection to the server. Please try again.', 0);
+    throw new ApiError(adminKey ? ANSWER_LOST : NO_CONNECTION, 0);
   }
   if (!response.ok) throw new ApiError(answer.error, response.status, answer.queue);
   return answer;
@@ -61,5 +66,6 @@ export function merchantActions(id, adminKey) {
     remove: (number) => send('DELETE', `tickets/${number}`),
     adjustTime: (number, adjustMinutes) => send('PATCH', `tickets/${number}`, { adjustMinutes }),
     saveSettings: (settings) => send('PATCH', 'settings', settings),
+    startNewDay: () => send('POST', 'new-day'),
   };
 }

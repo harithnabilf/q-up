@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import Dialog from './Dialog.jsx';
 
-export default function LeaveDialog({ onLeave, onClose }) {
+// Asks before something that cannot be undone. onConfirm may fail, then the reason is shown here.
+export default function ConfirmDialog({ title, text, cancel, confirm, onConfirm, onClose }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function leave() {
+  async function handleConfirm() {
     setBusy(true);
     setError('');
     try {
-      await onLeave();
+      await onConfirm();
     } catch (problem) {
       setError(problem.message);
       setBusy(false);
@@ -17,8 +18,8 @@ export default function LeaveDialog({ onLeave, onClose }) {
   }
 
   return (
-    <Dialog title="Leave the queue?" onClose={onClose}>
-      <p>You will lose your place.</p>
+    <Dialog title={title} onClose={onClose}>
+      <p>{text}</p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -26,10 +27,10 @@ export default function LeaveDialog({ onLeave, onClose }) {
       )}
       <div className="btn-group">
         <button className="btn btn-primary" onClick={onClose}>
-          Stay
+          {cancel}
         </button>
-        <button className="btn btn-secondary" onClick={leave} disabled={busy}>
-          {busy ? 'Leaving...' : 'Leave'}
+        <button className="btn btn-secondary" onClick={handleConfirm} disabled={busy}>
+          {confirm}
         </button>
       </div>
     </Dialog>

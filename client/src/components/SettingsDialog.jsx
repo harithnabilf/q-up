@@ -4,7 +4,17 @@ import { adminLink } from '../lib/links.js';
 import CopyLink from './CopyLink.jsx';
 import Dialog from './Dialog.jsx';
 
-export default function SettingsDialog({ queue, adminKey, onSave, busy, error, onClose }) {
+const MAX_NEXT_NUMBER = 99999;
+
+export default function SettingsDialog({
+  queue,
+  adminKey,
+  onSave,
+  onNewDay,
+  busy,
+  error,
+  onClose,
+}) {
   // The values from when the dialog was opened. People may join while the merchant is typing, so
   // the fields do not follow the queue, and only a field that was really changed is saved.
   const [before] = useState({
@@ -57,7 +67,8 @@ export default function SettingsDialog({ queue, adminKey, onSave, busy, error, o
             type="number"
             inputMode="numeric"
             min="1"
-            max="999999"
+            // The numbers can go on past the limit, and then the old value must not block saving.
+            max={Math.max(MAX_NEXT_NUMBER, Number(before.next))}
             required
             aria-describedby="next-hint"
             value={next}
@@ -79,6 +90,15 @@ export default function SettingsDialog({ queue, adminKey, onSave, busy, error, o
           Save
         </button>
       </form>
+      {queue.nextTicket > 1 && (
+        <div className="form-group">
+          <strong>New Day</strong>
+          <p className="hint">Clears the waiting list and starts again at number 1.</p>
+          <button className="btn btn-secondary" onClick={onNewDay}>
+            Start a New Day
+          </button>
+        </div>
+      )}
       <div className="form-group">
         <strong>Admin Link</strong>
         <CopyLink label="Admin link" link={adminLink(queue.id, adminKey)} />

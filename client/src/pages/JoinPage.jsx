@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import QueueGate from '../components/QueueGate.jsx';
 import { useQueue } from '../hooks/useQueue.js';
@@ -9,10 +9,16 @@ import { loadTicket, newToken, saveTicket } from '../lib/storage.js';
 export default function JoinPage() {
   const { queueId } = useParams();
   const navigate = useNavigate();
-  const justLeft = useLocation().state?.left;
-  const { queue, problem } = useQueue(queueId, { live: false });
+  const location = useLocation();
+  const [justLeft] = useState(location.state?.left);
+  const { queue, problem, accept } = useQueue(queueId, { live: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  // The browser remembers the state of an address, so "You have left" would come back on refresh.
+  useEffect(() => {
+    if (location.state) navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate]);
 
   if (!queue) return <QueueGate problem={problem} />;
 
@@ -25,15 +31,20 @@ export default function JoinPage() {
   }
 
   async function handleJoin() {
+    // Look again: another tab of this browser may have joined after this page was drawn.
+    const current = loadTicket(queueId);
+    if (current?.id && current.id !== saved?.id) return navigate(ticketPage, { replace: true });
+
     setBusy(true);
     setError('');
     // The token is saved before asking. If the answer gets lost, trying again with the same token
     // gives the same ticket and not a second one.
-    const token = saved && !saved.id ? saved.token : newToken();
+    const token = current && !current.id ? current.token : newToken();
     saveTicket(queueId, { token });
     try {
-      const { ticket } = await joinQueue(queueId, token);
+      const { ticket, queue: joinedQueue } = await joinQueue(queueId, token);
       saveTicket(queueId, { ...ticket, token });
+      accept(joinedQueue);
       navigate(ticketPage, { replace: true });
     } catch (failure) {
       setError(failure.message);

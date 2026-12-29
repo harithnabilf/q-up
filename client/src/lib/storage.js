@@ -34,7 +34,11 @@ const adminKey = (queueId) => `qup.admin.${queueId}`;
 // A ticket is { token, id, number, heardCalls }. It only has a token until the server answers.
 export const loadTicket = (queueId) => read(ticketKey(queueId));
 export const saveTicket = (queueId, ticket) => write(ticketKey(queueId), ticket);
-export const forgetTicket = (queueId) => remove(ticketKey(queueId));
+
+// Another tab may have a newer ticket by now, and that one has to stay.
+export function forgetTicket(queueId, ticketId) {
+  if (loadTicket(queueId)?.id === ticketId) remove(ticketKey(queueId));
+}
 
 export const loadAdminKey = (queueId) => read(adminKey(queueId));
 export const saveAdminKey = (queueId, key) => write(adminKey(queueId), key);

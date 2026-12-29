@@ -1,6 +1,5 @@
-import { useSyncExternalStore } from 'react';
 import { useNotifications } from '../hooks/useNotifications.js';
-import { isSoundOn, ring, subscribeToSound } from '../lib/sound.js';
+import SoundButton from './SoundButton.jsx';
 
 const NOTIFICATION_HINTS = {
   unsupported: 'Please keep this page open, it rings when it is your turn.',
@@ -14,16 +13,11 @@ const NOTIFICATION_HINTS = {
 
 // How the customer hears that it is their turn: sound on this page, and a push notification.
 export default function TicketAlerts({ queueId, ticketToken }) {
-  const soundOn = useSyncExternalStore(subscribeToSound, isSoundOn);
   const { state, turnOn } = useNotifications(queueId, ticketToken);
 
   return (
     <div className="ticket-alerts">
-      {!soundOn && (
-        <button className="btn btn-primary" onClick={ring}>
-          Turn on sound
-        </button>
-      )}
+      <SoundButton />
       {(state === 'off' || state === 'busy') && (
         <button className="btn btn-secondary" onClick={turnOn} disabled={state === 'busy'}>
           Turn on notifications

@@ -2,7 +2,6 @@
   "name": "Q-Up",
   "short_name": "Q-Up",
   "description": "Scan a QR code, get a ticket and watch your place in the queue.",
-  "start_url": "/",
   "display": "standalone",
   "theme_color": "#ffffff",
   "background_color": "#ffffff",

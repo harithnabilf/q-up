@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { LocationIcon } from '../components/Icons.jsx';
-import LeaveDialog from '../components/LeaveDialog.jsx';
 import QueueGate from '../components/QueueGate.jsx';
 import Reconnecting from '../components/Reconnecting.jsx';
+import SoundButton from '../components/SoundButton.jsx';
 import StatusCircle from '../components/StatusCircle.jsx';
 import TicketAlerts from '../components/TicketAlerts.jsx';
 import { useNow } from '../hooks/useNow.js';
@@ -15,6 +16,8 @@ import { isActive, ticketStatus } from '../lib/queueState.js';
 import { ring } from '../lib/sound.js';
 import { forgetTicket, loadTicket, saveTicket } from '../lib/storage.js';
 import { secondsToWait } from '../lib/waitTime.js';
+
+const ONE_HOUR = 60 * 60_000;
 
 // What to say when a ticket is over.
 const ENDINGS = {
@@ -32,7 +35,8 @@ const ENDINGS = {
   left: { title: 'You left the queue', text: () => 'You can join again at any time.' },
   gone: {
     title: 'This ticket is over',
-    text: (number) => `${number} is no longer in the queue. You can join again.`,
+    text: (number) =>
+      `${number} is no longer in the queue. The staff may have started a new day. You can join again.`,
   },
 };
 
@@ -47,7 +51,7 @@ function Ticket({ queueId, ticket }) {
   const navigate = useNavigate();
   const [over, setOver] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const { queue, problem, accept } = useQueue(queueId, { live: !over });
+  const { queue, problem, idle, accept } = useQueue(queueId, { live: !over, idleAfter: ONE_HOUR });
 
   const state = queue && ticketStatus(queue, ticket.id);
   const active = Boolean(state && isActive(state));
@@ -55,19 +59,21 @@ function Ticket({ queueId, ticket }) {
   const calls = state?.status === 'called' ? state.calls : 0;
   const now = useNow(waiting && queue.minutesPerTicket > 0);
 
-  useWakeLock(waiting);
+  useWakeLock(waiting && !idle);
 
   // A ticket that is over does not need the live connection any more.
   useEffect(() => {
     if (queue) setOver(!active);
   }, [queue, active]);
 
-  // Ring once for every call. What was heard is saved, so a refresh does not ring again.
+  // Ring once for every call. What was heard is saved, so a refresh does not ring again. A bell that
+  // was blocked does not count, because another open tab may still be able to ring.
   useEffect(() => {
-    const saved = loadTicket(queueId);
-    if (calls === 0 || saved?.heardCalls === calls) return;
-    saveTicket(queueId, { ...ticket, heardCalls: calls });
-    ring();
+    const isSaved = () => loadTicket(queueId)?.id === ticket.id;
+    if (calls === 0 || (isSaved() && loadTicket(queueId).heardCalls === calls)) return;
+    ring().then((heard) => {
+      if (heard && isSaved()) saveTicket(queueId, { ...ticket, heardCalls: calls });
+    });
   }, [calls, queueId, ticket]);
 
   const number = formatTicket(ticket.number);
@@ -85,7 +91,7 @@ function Ticket({ queueId, ticket }) {
   if (!queue) return <QueueGate problem={problem} />;
 
   function joinAgain() {
-    forgetTicket(queueId);
+    forgetTicket(queueId, ticket.id);
     navigate(`/queue/${queueId}`, { replace: true });
   }
 
@@ -99,7 +105,7 @@ function Ticket({ queueId, ticket }) {
       accept(error.queue);
       return;
     }
-    forgetTicket(queueId);
+    forgetTicket(queueId, ticket.id);
     navigate(`/queue/${queueId}`, { replace: true, state: { left: true } });
   }
 
@@ -130,13 +136,24 @@ function Ticket({ queueId, ticket }) {
 
       {waiting && (
         <>
+          {idle && (
+            <p className="hint" role="status">
+              Nothing has changed for an hour, so your screen can turn off now. Tap the page to keep
+              it on.
+            </p>
+          )}
           <TicketAlerts queueId={queueId} ticketToken={ticket.token} />
           <button className="text-link" onClick={() => setLeaving(true)}>
             Leave queue
           </button>
         </>
       )}
-      {calls > 0 && <p>Please go to the counter.</p>}
+      {calls > 0 && (
+        <>
+          <p>Please go to the counter.</p>
+          <SoundButton />
+        </>
+      )}
       {ending && (
         <>
           <p>{ending.text(number)}</p>
@@ -146,7 +163,16 @@ function Ticket({ queueId, ticket }) {
         </>
       )}
 
-      {leaving && waiting && <LeaveDialog onLeave={leave} onClose={() => setLeaving(false)} />}
+      {leaving && waiting && (
+        <ConfirmDialog
+          title="Leave the queue?"
+          text="You will lose your place."
+          cancel="Stay"
+          confirm="Leave"
+          onConfirm={leave}
+          onClose={() => setLeaving(false)}
+        />
+      )}
     </div>
   );
 }
@@ -156,9 +182,9 @@ function WaitTime({ seconds }) {
   if (seconds === 0) return <span className="wait-time">Any moment now</span>;
   return (
     <div>
-      <div className="circle-note">Waiting time is</div>
+      <div className="circle-note">Waiting time is about</div>
       <div className="wait-time" role="timer">
-        ≈{formatWait(seconds)}
+        {formatWait(seconds)}
       </div>
     </div>
   );
