@@ -4,6 +4,7 @@ import ActionButton from '../components/ActionButton.jsx';
 import CallNextButton from '../components/CallNextButton.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { SettingsIcon } from '../components/Icons.jsx';
+import IdleNote from '../components/IdleNote.jsx';
 import Message from '../components/Message.jsx';
 import QueueGate from '../components/QueueGate.jsx';
 import Reconnecting from '../components/Reconnecting.jsx';
@@ -108,12 +109,10 @@ function Dashboard({ queueId, adminKey }) {
       </header>
 
       <Reconnecting problem={problem} />
-      {idle && (
-        <p className="hint" role="status">
-          Nothing has changed for half an hour, so this page now looks for changes every 30 seconds.
-          Tap anywhere to see them at once again.
-        </p>
-      )}
+      <IdleNote idle={idle}>
+        Nothing has changed for half an hour, so this page now looks for changes every 30 seconds.
+        Tap anywhere to see them at once again.
+      </IdleNote>
 
       <section className="dashboard-section">
         <h2>Currently Serving</h2>

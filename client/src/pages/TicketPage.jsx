@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { LocationIcon } from '../components/Icons.jsx';
+import IdleNote from '../components/IdleNote.jsx';
 import QueueGate from '../components/QueueGate.jsx';
 import Reconnecting from '../components/Reconnecting.jsx';
 import SoundButton from '../components/SoundButton.jsx';
@@ -136,12 +137,10 @@ function Ticket({ queueId, ticket }) {
 
       {waiting && (
         <>
-          {idle && (
-            <p className="hint" role="status">
-              Nothing has changed for an hour, so your screen can turn off now. Tap the page to keep
-              it on.
-            </p>
-          )}
+          <IdleNote idle={idle}>
+            Nothing has changed for an hour, so your screen can turn off now. Tap the page to keep it
+            on.
+          </IdleNote>
           <TicketAlerts queueId={queueId} ticketToken={ticket.token} />
           <button className="text-link" onClick={() => setLeaving(true)}>
             Leave queue
