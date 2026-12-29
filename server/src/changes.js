@@ -5,7 +5,9 @@ const withoutHiddenFields = Object.fromEntries(
   Object.keys(HIDDEN_FIELDS).map((field) => [`fullDocument.${field}`, 0]),
 );
 
-let warned = false;
+// Do not look at `operationTime` to find this out: the free Atlas clusters are replica sets, but
+// they leave it out of their answers.
+const NOT_A_REPLICA_SET = 40573;
 
 /*
  * Watches the queues in the database, so this server also hears about changes that were made by
@@ -25,20 +27,15 @@ export function watchQueues(database, { onChange, onRestart }) {
     while (!closed) {
       try {
         const db = await database.get();
-        // Start from the database's own clock. Changes made while the stream is opening count too.
-        const { operationTime } = await db.command({ ping: 1 });
-        if (!operationTime) {
-          if (!warned) {
-            console.warn('MongoDB is not a replica set. Only one server instance will work.');
-          }
-          warned = true;
-          return;
-        }
         if (closed) return;
         stream = db.collection('queues').watch([{ $project: withoutHiddenFields }], {
           fullDocument: 'updateLookup',
-          startAtOperationTime: operationTime,
         });
+        // The driver opens the stream when it is first read. The event tells us within milliseconds
+        // that it is open. If it does not come, tryNext is done after a second at the latest.
+        stream.once('resumeTokenChanged', markReady);
+        const first = await stream.tryNext();
+        if (first?.fullDocument) onChange(first.fullDocument);
         markReady();
         if (restarted) onRestart();
 
@@ -48,6 +45,10 @@ export function watchQueues(database, { onChange, onRestart }) {
         }
       } catch (error) {
         if (closed) return;
+        if (error.code === NOT_A_REPLICA_SET) {
+          console.warn('MongoDB is not a replica set. Only one server instance will work.');
+          return;
+        }
         console.error('Watching for changes failed, trying again:', error.message);
       } finally {
         markReady();

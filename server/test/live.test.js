@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { startMemoryDatabase } from '../memory-db.js';
+import { watchQueues } from '../src/changes.js';
+import { createDatabase } from '../src/database.js';
 import { startServer, waitFor } from './helpers.js';
 
 let database;
@@ -61,4 +63,31 @@ test('a dropped connection comes back by itself with the newest state', async ()
 test('a connection without a valid queue id is closed', async () => {
   const { socket } = first.watch({ $ne: null });
   assert.equal((await once(socket, 'disconnect'))[0], 'io server disconnect');
+});
+
+test('changes arrive from a database that leaves out operationTime, like the free Atlas plan', async () => {
+  const real = createDatabase(database.getUri());
+  const db = await real.get();
+  const likeAtlas = {
+    async get() {
+      return {
+        collection: (name) => db.collection(name),
+        async command(command) {
+          const { operationTime, $clusterTime, ...answer } = await db.command(command);
+          return answer;
+        },
+      };
+    },
+  };
+  const seen = [];
+  const watcher = watchQueues(likeAtlas, { onChange: (queue) => seen.push(queue), onRestart() {} });
+  await watcher.ready;
+  const { id } = await first.createQueue();
+  await first.join(id);
+  try {
+    await waitFor(() => seen.some((queue) => queue._id === id && queue.version === 2), 'the join');
+  } finally {
+    watcher.close();
+    await real.close();
+  }
 });
