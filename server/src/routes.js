@@ -1,9 +1,10 @@
 import { waitUntil } from '@vercel/functions';
 import { Router } from 'express';
 import { HttpError } from './errors.js';
+import { limitPerMinute } from './limit.js';
 import {
   MAX_MINUTES,
-  MAX_TICKET_NUMBER,
+  MAX_NEXT_NUMBER,
   isQueueId,
   parseInteger,
   parseName,
@@ -12,6 +13,10 @@ import {
   parseTicketToken,
 } from './validate.js';
 import { publicView } from './view.js';
+
+// All customers in one shop can share one Wi-Fi address, so the limit for joining is generous.
+const JOINS_PER_MINUTE = 120;
+const NEW_QUEUES_PER_MINUTE = 20;
 
 export function createRoutes({ database, queues, live, push }) {
   const router = Router();
@@ -41,7 +46,16 @@ export function createRoutes({ database, queues, live, push }) {
     next(isQueueId(id) ? undefined : new HttpError(404, 'Queue not found.'));
   });
 
-  router.post('/queues', async (req, res) => {
+  const limitNewQueues = limitPerMinute(
+    NEW_QUEUES_PER_MINUTE,
+    'Too many new queues from this network. Please try again in a minute.',
+  );
+  const limitJoins = limitPerMinute(
+    JOINS_PER_MINUTE,
+    'Too many people are joining from this network. Please try again in a minute.',
+  );
+
+  router.post('/queues', limitNewQueues, async (req, res) => {
     const { queue, adminKey } = await queues.create(parseName(req.body.name));
     res.status(201).json({ queue: publicView(queue), adminKey });
   });
@@ -52,7 +66,7 @@ export function createRoutes({ database, queues, live, push }) {
 
   // Customers. The ticket token proves that a ticket is theirs.
 
-  router.post('/queues/:id/tickets', async (req, res) => {
+  router.post('/queues/:id/tickets', limitJoins, async (req, res) => {
     const token = parseTicketToken(req.body.token);
     const { queue, ticket } = await queues.join(req.params.id, token);
     reply(res, queue, { ticket });
@@ -116,10 +130,14 @@ export function createRoutes({ database, queues, live, push }) {
       settings.minutesPerTicket = parseInteger(minutesPerTicket, 0, MAX_MINUTES, 'Minutes');
     }
     if (nextTicket !== undefined) {
-      settings.nextTicket = parseInteger(nextTicket, 1, MAX_TICKET_NUMBER, 'Next number');
+      settings.nextTicket = parseInteger(nextTicket, 1, MAX_NEXT_NUMBER, 'Next number');
     }
     if (Object.keys(settings).length === 0) throw new HttpError(400, 'Nothing to save.');
     reply(res, await queues.saveSettings(req.params.id, settings));
+  });
+
+  router.post('/queues/:id/new-day', requireAdmin, async (req, res) => {
+    reply(res, await queues.startNewDay(req.params.id));
   });
 
   return router;

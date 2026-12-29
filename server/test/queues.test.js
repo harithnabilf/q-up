@@ -96,6 +96,31 @@ describe('joining', () => {
     assert.equal((await view(id)).waiting.length, 300);
   });
 
+  test('one address can only join a queue 120 times a minute', async () => {
+    const { id } = await api.createQueue();
+    const joinFrom = async (address, queueId = id) => {
+      const body = { token: newToken() };
+      const answer = await api.request('POST', `/queues/${queueId}/tickets`, { body, address });
+      return answer.status;
+    };
+    const statuses = await Promise.all(Array.from({ length: 130 }, () => joinFrom('prankster')));
+    assert.equal(statuses.filter((status) => status === 200).length, 120);
+    assert.equal(statuses.filter((status) => status === 429).length, 10);
+
+    assert.equal(await joinFrom('somebody else'), 200);
+    const other = await api.createQueue();
+    assert.equal(await joinFrom('prankster', other.id), 200);
+  });
+
+  test('one address can only make 20 queues a minute', async () => {
+    const options = { body: { name: 'Test Cafe' }, address: 'prankster' };
+    const answers = await Promise.all(
+      Array.from({ length: 25 }, () => api.request('POST', '/queues', options)),
+    );
+    assert.equal(answers.filter((answer) => answer.status === 201).length, 20);
+    assert.match(answers.find((answer) => answer.status === 429).body.error, /minute/);
+  });
+
   test('leaving works with your own token only', async () => {
     const { id } = await api.createQueue();
     const first = await api.join(id);
@@ -125,6 +150,7 @@ describe('the merchant', () => {
       ['PATCH', 'tickets/1', { adjustMinutes: 5 }],
       ['DELETE', 'tickets/1'],
       ['PATCH', 'settings', { minutesPerTicket: 5 }],
+      ['POST', 'new-day'],
     ];
     for (const [method, path, body] of routes) {
       for (const admin of [undefined, 'wrong', other.admin]) {
@@ -220,7 +246,7 @@ describe('the merchant', () => {
       assert.equal(status, 409);
       assert.equal(body.queue.nextTicket, 6);
     }
-    for (const nextTicket of [0, -1, 1.5, '7', 1000000, null]) {
+    for (const nextTicket of [0, -1, 1.5, '7', 100000, null]) {
       assert.equal((await save({ nextTicket })).status, 400);
     }
     assert.equal((await save({})).status, 400);
@@ -252,6 +278,46 @@ describe('the merchant', () => {
     const fresh = await api.join(id);
     assert.equal(fresh.number, old.number);
     assert.notEqual(fresh.id, old.id);
+  });
+
+  test('a new day clears everything in one step, also when the queue is full', async () => {
+    const { id, admin } = await api.createQueue();
+    const settings = { admin, body: { minutesPerTicket: 5 } };
+    await api.request('PATCH', `/queues/${id}/settings`, settings);
+    const tickets = await Promise.all(Array.from({ length: 300 }, () => api.join(id)));
+    await api.request('POST', `/queues/${id}/call-next`, { admin, body: { expected: 1 } });
+    const before = await view(id);
+
+    const { status, body } = await api.request('POST', `/queues/${id}/new-day`, { admin });
+    assert.equal(status, 200);
+    assert.deepEqual(
+      { ...body.queue, serverTime: null },
+      {
+        ...before,
+        serverTime: null,
+        version: before.version + 1,
+        nextTicket: 1,
+        slotStartedAt: null,
+        currentlyServing: null,
+        waiting: [],
+        recent: [],
+      },
+    );
+
+    const fresh = await api.join(id);
+    assert.equal(fresh.number, 1);
+    assert.ok(tickets.every((ticket) => ticket.id !== fresh.id));
+  });
+
+  test('the numbers go on after the highest number a merchant can set', async () => {
+    const { id, admin } = await api.createQueue();
+    const save = (body) => api.request('PATCH', `/queues/${id}/settings`, { admin, body });
+    await save({ nextTicket: 99999 });
+    assert.equal((await api.join(id)).number, 99999);
+    assert.equal((await api.join(id)).number, 100000);
+    assert.equal((await save({ minutesPerTicket: 5 })).status, 200);
+    const call = await api.request('POST', `/queues/${id}/tickets/100000/call`, { admin });
+    assert.equal(call.body.queue.currentlyServing.number, 100000);
   });
 });
 
@@ -394,6 +460,12 @@ describe('the server', () => {
     });
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), { error: 'The request could not be read.' });
+  });
+
+  test('the database deletes queues that nobody used for a year', async () => {
+    const indexes = await (await mongo()).collection('queues').indexes();
+    const { key } = indexes.find((index) => index.expireAfterSeconds === 365 * 24 * 60 * 60);
+    assert.deepEqual(key, { updatedAt: 1 });
   });
 
   test('uses the database named qup when the address has no name', async () => {

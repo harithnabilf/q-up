@@ -1,6 +1,6 @@
 import { HttpError } from './errors.js';
 import { hashSecret, matchesHash, newId, newSecret } from './ids.js';
-import { MAX_MINUTES, MAX_TICKET_NUMBER } from './validate.js';
+import { MAX_MINUTES } from './validate.js';
 import { publicView } from './view.js';
 
 /*
@@ -155,7 +155,6 @@ export function createQueues(database) {
           'currentlyServing.tokenHash': { $ne: tokenHash },
           'recent.tokenHash': { $ne: tokenHash },
           [`waiting.${MAX_WAITING - 1}`]: { $exists: false },
-          nextTicket: { $lte: MAX_TICKET_NUMBER },
         },
         {
           waiting: { $concatArrays: ['$waiting', [ticket]] },
@@ -308,8 +307,21 @@ export function createQueues(database) {
 
       const queue = await update(filter, changes);
       if (!queue) {
-        throw await conflict(id, 'The next number must be higher than every number still waiting.');
+        throw await conflict(
+          id,
+          'The next number must be higher than every number still waiting. To clear the list and begin at 1, start a new day.',
+        );
       }
+      return queue;
+    },
+
+    // Clears everything in one step. People who are still waiting lose their place.
+    async startNewDay(id) {
+      const queue = await update(
+        { _id: id },
+        { waiting: [], currentlyServing: null, lastCallAt: null, recent: [], nextTicket: 1 },
+      );
+      if (!queue) throw new HttpError(404, 'Queue not found.');
       return queue;
     },
   };

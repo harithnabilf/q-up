@@ -17,8 +17,14 @@ export async function startServer(options) {
   await once(server, 'listening');
   const url = `http://localhost:${server.address().port}`;
 
-  async function request(method, path, { body, admin, ticket } = {}) {
-    const headers = { 'Content-Type': 'application/json' };
+  // Every request comes from a different address, or the limit per minute would stop the tests.
+  let visitors = 0;
+  async function request(method, path, { body, admin, ticket, address } = {}) {
+    visitors += 1;
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': address ?? `visitor-${visitors}`,
+    };
     if (admin) headers['X-Admin-Key'] = admin;
     if (ticket) headers['X-Ticket-Token'] = ticket;
     const response = await fetch(`${url}/api${path}`, {

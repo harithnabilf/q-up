@@ -2,7 +2,8 @@ import { HttpError } from './errors.js';
 
 export const MAX_NAME_LENGTH = 60;
 export const MAX_MINUTES = 240;
-export const MAX_TICKET_NUMBER = 999999;
+// Only for what a merchant types in. The numbers go on past it when more people join.
+export const MAX_NEXT_NUMBER = 99999;
 
 export function isQueueId(value) {
   return typeof value === 'string' && /^[a-z0-9]{4,20}$/.test(value);
@@ -27,7 +28,7 @@ export function parseInteger(value, min, max, label) {
 }
 
 export function parseTicketNumber(value) {
-  return parseInteger(Number(value), 1, MAX_TICKET_NUMBER, 'Ticket number');
+  return parseInteger(Number(value), 1, Number.MAX_SAFE_INTEGER, 'Ticket number');
 }
 
 export function parseTicketToken(value) {
