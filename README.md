@@ -74,6 +74,8 @@ To keep your data, copy `.env.example` to `.env` and fill in the address of your
 2. In the Vercel project, open Storage and add MongoDB Atlas. This sets `MONGODB_URI` for you. You can also add `MONGODB_URI` yourself with the address of a cluster you already have.
 3. Deploy again, then open `/api/health` on your address. It shows `{"ok":true}` when the database works.
 
+After that, every push to `main` updates the site by itself.
+
 **What the free plans cover.** They are enough for a demo or for some busy days a month, not for a shop that is open every day. Vercel counts the time in which at least one page is connected. The free plan has 360 GB-hours a month and every running copy of the server uses 2 GB, so that is 180 hours for one copy. On a busy day Vercel may run two to four copies at once, which leaves about 5 to 11 days of eight hours. These numbers are calculated from Vercel's documentation, not measured. When the allowance is used up, Vercel pauses the site, and it does not come back by itself.
 
 MongoDB Atlas pauses a free database after 30 days without a connection. To prevent that, `vercel.json` has a daily job that opens `/api/health`.
